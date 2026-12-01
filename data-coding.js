@@ -1189,6 +1189,14 @@
       });
 
       // Deep link support
+      window.addEventListener('hashchange', () => {
+        const next = decodeURIComponent(location.hash.slice(1));
+        if (Object.hasOwn(topics, next) && next !== topic) {
+          topic = next;
+          nextProblem();
+        }
+      });
+
       const linked = decodeURIComponent(location.hash.slice(1));
       if (Object.hasOwn(topics, linked)) {
         topic = linked;

@@ -395,6 +395,14 @@
   $('try-ten').addEventListener('click', () => tryIt(10));
   $('try-reset').addEventListener('click', () => { trials = []; renderExperiment(); });
 
+  window.addEventListener('hashchange', () => {
+    const next = decodeURIComponent(location.hash.slice(1));
+    if (Object.hasOwn(topics, next) && next !== topic) {
+      topic = next;
+      nextProblem();
+    }
+  });
+
   const linked = decodeURIComponent(location.hash.slice(1));
   if (Object.hasOwn(topics, linked)) topic = linked;
   nextProblem(); updateStars();

@@ -1008,6 +1008,14 @@
     $('next-step').addEventListener('click', () => { if (step < stepsFor(problem).length - 1) { step++; renderStep(); } else nextProblem(); });
     $('step-dots').addEventListener('click', event => { const button = event.target.closest('[data-step]'); if (button) { step = Number(button.dataset.step); renderStep(); } });
 
+    window.addEventListener('hashchange', () => {
+      const next = decodeURIComponent(location.hash.slice(1));
+      if (Object.hasOwn(topics, next) && next !== topic) {
+        topic = next;
+        nextProblem();
+      }
+    });
+
     const linked = decodeURIComponent(location.hash.slice(1));
     if (Object.hasOwn(topics, linked)) { topic = linked; problem = generate(topic, level); }
     else problem = generate(topic, level, true);

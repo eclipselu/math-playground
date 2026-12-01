@@ -42,17 +42,19 @@ Every problem turns into an interactive picture or multi-step visual model—hel
 ---
 
 ## File Structure
-- `index.html` — Home hub linking to every adventure and deep-linked topic chip.
-- `styles.css` — Shared design system, layout, typography, bar-model components, and responsive rules.
-- `word-problems.html` + `app.js` — Bar-model, arithmetic, and logic/Olympiad word-problem families.
-- `probability.html` + `probability.css` + `probability.js` — Chance Lab (likelihood, marbles, spinners, dice, coins, fair games, live trial simulator).
+- `index.html` — Home hub linking to every adventure and deep-linked topic chip, with a localStorage learning-progress dashboard.
+- `styles.css` — Shared design system, layout, typography, bar-model components, workspace navigation, and responsive rules.
+- `nav.js` — Shared cross-adventure navigation, quick topic switcher, per-topic/total localStorage progress tracking, and input validation UX.
+- `word-problems.html` + `word-problems.css` + `app.js` — Bar-model, arithmetic, and logic/Olympiad word-problem families.
+- `brackets.html` + `brackets.css` + `brackets.js` — Brackets & Order of Operations Lab (single, double, nested brackets, order traps, placing brackets, mystery `□`).
+- `combinations.html` + `combinations.css` + `combinations.js` — Mix & Match: Combinations Lab (meal combos, at-least-one optional categories, pairs, toppings, menu rules, paths/codes).
+- `multiply-divide.html` + `multiply-divide.css` + `multiply-divide.js` — Multiplication, Division & Remainders Lab.
+- `area-perimeter.html` + `area-perimeter.css` + `area-perimeter.js` — Area & Perimeter Studio.
+- `fractions.html` + `fractions.css` + `fractions.js` — Fractions & Decimals Lab.
 - `geometry.html` + `geometry.css` + `geometry-model.js` + `geometry.js` — Shape Detective (3D solids, 2D polygons, block views, nets, symmetry).
-- Planned adventure pages (see `PLAN.md`):
-  - `multiply-divide.html` + `multiply-divide.css` + `multiply-divide.js` — Multiplication, Division & Remainders Lab
-  - `fractions.html` + `fractions.css` + `fractions.js` — Fractions & Decimals Lab
-  - `area-perimeter.html` + `area-perimeter.css` + `area-perimeter.js` — Area & Perimeter Studio
-  - `measurement.html` + `measurement.css` + `measurement.js` — Time, Calendar, Money & Scales Lab
-  - `data-coding.html` + `data-coding.css` + `data-coding.js` — Data Tables, Graphs & Grid Coding Lab
+- `measurement.html` + `measurement.css` + `measurement.js` — Time, Calendar, Money & Scales Lab.
+- `data-coding.html` + `data-coding.css` + `data-coding.js` — Data Tables, Graphs & Grid Coding Lab.
+- `probability.html` + `probability.css` + `probability.js` — Chance Lab (likelihood, marbles, spinners, dice, coins, fair games, live trial simulator).
 
 ---
 

@@ -180,12 +180,21 @@
         adventuresContainer.insertAdjacentElement('beforebegin', dashboard);
       }
 
+      const escapeHtml = str =>
+        String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
       const pct = totalTopicsCount > 0 ? Math.round((solvedTopicsCount / totalTopicsCount) * 100) : 0;
       const lv = data.lastVisited;
-      const resumeHtml = lv
-        ? `<a class="resume-btn" href="${lv.href}">` +
-          `<span aria-hidden="true">${lv.topicIcon}</span> ` +
-          `<span>Continue <strong>${lv.topicTitle}</strong> <small>(${lv.adventureTitle})</small></span> ` +
+      const safeHref = lv && typeof lv.href === 'string' && /^[a-z0-9-]+\.html(?:#[A-Za-z0-9_-]+)?$/.test(lv.href) ? lv.href : '';
+      const resumeHtml = safeHref
+        ? `<a class="resume-btn" href="${escapeHtml(safeHref)}">` +
+          `<span aria-hidden="true">${escapeHtml(lv.topicIcon)}</span> ` +
+          `<span>Continue <strong>${escapeHtml(lv.topicTitle)}</strong> <small>(${escapeHtml(lv.adventureTitle)})</small></span> ` +
           `<span aria-hidden="true">→</span>` +
           `</a>`
         : '';
@@ -220,8 +229,10 @@
             resetAllProgress();
             const starCountEl = document.getElementById('star-count');
             const progressFillEl = document.getElementById('progress-fill');
+            const progressTrackEl = document.querySelector('.progress-track');
             if (starCountEl) starCountEl.textContent = '0';
             if (progressFillEl) progressFillEl.style.width = '0%';
+            if (progressTrackEl) progressTrackEl.setAttribute('aria-label', '0 of 10 stars toward a celebration');
             renderHomeProgress();
           }
         });
@@ -301,12 +312,22 @@
   navBar.className = 'workspace-nav';
   navBar.setAttribute('aria-label', 'Topic navigation');
 
+  const escAttr = str =>
+    String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
   const optionsHtml = groupsMeta
     .map(
       g =>
-        `<optgroup label="${g.groupTitle.replace(/"/g, '&quot;')}">` +
+        `<optgroup label="${escAttr(g.groupTitle)}">` +
         g.items
-          .map(item => `<option value="${item.key}" data-base-label="${item.icon} ${item.name.replace(/"/g, '&quot;')}">${item.icon} ${item.name}</option>`)
+          .map(
+            item =>
+              `<option value="${escAttr(item.key)}" data-base-label="${escAttr(`${item.icon} ${item.name}`)}">${escAttr(item.icon)} ${escAttr(item.name)}</option>`
+          )
           .join('') +
         `</optgroup>`
     )
@@ -315,8 +336,8 @@
   const stripHtml = flatTopics
     .map(
       item =>
-        `<button type="button" class="strip-chip" data-strip-topic="${item.key}">` +
-        `<span aria-hidden="true">${item.icon}</span> <span class="strip-chip-name">${item.name}</span>` +
+        `<button type="button" class="strip-chip" data-strip-topic="${escAttr(item.key)}">` +
+        `<span aria-hidden="true">${escAttr(item.icon)}</span> <span class="strip-chip-name">${escAttr(item.name)}</span>` +
         `<span class="strip-chip-stars" hidden></span>` +
         `</button>`
     )
@@ -533,10 +554,14 @@
     }
   }
 
+  let suppressTopicClickScroll = false;
+
   function activateTopicByKey(key, collapseAfter = true, scrollAfter = false) {
     const target = flatTopics.find(t => t.key === key);
     if (!target) return;
+    suppressTopicClickScroll = !scrollAfter;
     target.btn.click();
+    suppressTopicClickScroll = false;
     syncActiveTopicUI();
     if (collapseAfter) {
       setTopicsOpen(false, scrollAfter);
@@ -562,6 +587,21 @@
       }
     };
   } catch (_) {}
+
+  // Clear aria-invalid when the learner edits or changes an answer field
+  const answerFieldsEl = document.getElementById('answer-fields');
+  if (answerFieldsEl) {
+    const clearInvalid = e => {
+      const target = e.target;
+      if (target && target.getAttribute && target.getAttribute('aria-invalid') === 'true') {
+        target.setAttribute('aria-invalid', 'false');
+      }
+      const field = target && target.closest ? target.closest('.choice-field[aria-invalid="true"]') : null;
+      if (field) field.setAttribute('aria-invalid', 'false');
+    };
+    answerFieldsEl.addEventListener('input', clearInvalid);
+    answerFieldsEl.addEventListener('change', clearInvalid);
+  }
 
   // Event listeners
   if (toggleBtn) {
@@ -616,9 +656,10 @@
 
   topicButtons.forEach(btn => {
     btn.addEventListener('click', () => {
+      const shouldScroll = !suppressTopicClickScroll;
       setTimeout(() => {
         syncActiveTopicUI();
-        setTopicsOpen(false, true);
+        setTopicsOpen(false, shouldScroll);
       }, 0);
     });
   });

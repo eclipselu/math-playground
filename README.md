@@ -11,7 +11,7 @@ Open `index.html` in your browser. No installation or build is needed. Optional 
 Or serve it locally:
 
 ```sh
-cd /Users/danglu/Projects/math-playground
+cd math-playground
 python3 -m http.server 8766 --bind 127.0.0.1
 ```
 
