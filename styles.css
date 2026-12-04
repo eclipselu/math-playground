@@ -104,3 +104,38 @@ body.topics-collapsed-body .page-hero .hero-description{display:none}
 .topic-group .topics{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin-bottom:0;gap:8px}
 @media(max-width:980px){.topic-groups{grid-template-columns:1fr}.topic-group .topics{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
 @media(max-width:640px){.page-hero{padding:26px 18px 20px}.topbar-right{gap:8px}.back-link{font-size:11px;padding:5px 9px}.adventure-switcher{max-width:155px;font-size:11px;padding:5px 8px}.workspace-nav{padding:10px 11px}.quick-topic-picker{min-width:100%;order:3}.adventure-main{padding:16px;gap:13px}.adventure-icon{width:46px;height:46px;font-size:24px}.adventure-text strong{font-size:18px}.adventure-groups{padding:14px 16px 16px}.topic-group .topics{grid-template-columns:repeat(2,1fr)}}
+
+/* Cloud Sync Pill & Modal */
+.sync-pill-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid #b9c9b2;background:#f3f7ee;color:var(--ink);border-radius:24px;padding:8px 13px;font-size:12px;font-weight:700}
+.sync-pill-btn:hover{border-color:var(--green);background:#e7f0df}
+.sync-pill-btn.is-synced{background:#edf5e8;border-color:#7ea873;color:#224733}
+.sync-pill-btn.sync-pill-compact{padding:7px 11px;font-size:12px}
+.sync-dot{width:8px;height:8px;border-radius:50%;background:#3f8a52;flex-shrink:0}
+.sync-pill-btn.is-syncing .sync-dot{background:#d7a841}
+.sync-modal-backdrop{position:fixed;inset:0;z-index:100;background:#1e302a70;backdrop-filter:blur(3px);display:grid;place-items:center;padding:18px}
+.sync-modal-card{width:min(460px,100%);background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:22px 24px;box-shadow:0 16px 48px #1a2c2638}
+.sync-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.sync-modal-header h2{margin:0;font-size:20px;letter-spacing:-.4px}
+.sync-close-btn{border:1px solid var(--line);background:var(--bg);color:var(--ink);width:32px;height:32px;border-radius:50%;font-size:19px;line-height:1;display:grid;place-items:center}
+.sync-close-btn:hover{border-color:var(--green);background:#edf1e4}
+.sync-intro{margin:0 0 14px;font-size:13px;line-height:1.55;color:var(--muted)}
+.sync-full-btn{width:100%;font-size:14px}
+.sync-divider{display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:1px}
+.sync-divider:before,.sync-divider:after{content:'';flex:1;height:1px;background:var(--line)}
+.sync-connect-form{display:flex;gap:8px}
+.sync-connect-form input{flex:1;min-width:0;border:1px solid #b7c3b2;border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);font-weight:700;letter-spacing:.6px;text-transform:uppercase}
+.sync-connect-form input:focus{border-color:var(--green);box-shadow:0 0 0 2px #d1e0cc}
+.sync-create-custom-wrap{margin-top:10px;text-align:center}
+.sync-code-display{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#edf3e6;border:1.5px dashed #89a87c;border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.sync-code-display code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:21px;font-weight:800;letter-spacing:1.5px;color:var(--green)}
+.sync-meta-line{margin:0 0 12px;font-size:12px;color:var(--muted)}
+.sync-connected-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sync-status-msg{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:12px;line-height:1.45}
+.sync-status-msg.is-ok{background:#eaf3e4;color:#2c6240}
+.sync-status-msg.is-err{background:#fff1e4;color:#8c492a}
+.sync-status-msg.is-info{background:#f3f5ea;color:var(--ink)}
+.sync-backup-section{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.sync-backup-label{margin:0 0 9px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+.sync-backup-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:640px){.sync-pill-btn.sync-pill-compact{padding:5px 9px;font-size:11px}.sync-modal-card{padding:18px}.sync-code-display code{font-size:18px}}
+

@@ -3,6 +3,15 @@
 
   const STORAGE_STARS_KEY = 'little-big-math-stars';
   const STORAGE_PROGRESS_KEY = 'little-big-math-progress';
+  const STORAGE_SYNC_CODE_KEY = 'little-big-math-sync-code';
+  const STORAGE_SYNC_TIME_KEY = 'little-big-math-sync-time';
+  const SYNC_API_URL = '/api/progress';
+  const SYNC_CODE_REGEX = /^[A-Z0-9][A-Z0-9-]{2,30}[A-Z0-9]$/;
+  const CODE_WORDS = [
+    'SUNNY', 'PANDA', 'OTTER', 'KOALA', 'TIGER', 'MAPLE', 'ACORN', 'CLOUD',
+    'COMET', 'STAR', 'RIVER', 'ROBIN', 'BEAR', 'LUNA', 'BERRY', 'MANGO',
+    'PEACH', 'ZEBRA', 'GECKO', 'CORAL'
+  ];
 
   const ADVENTURES = [
     { href: 'index.html', label: '🏠 Home: All Adventures', short: 'Home' },
@@ -18,12 +27,55 @@
     { href: 'probability.html', label: '🎲 Chance Lab', short: 'Chance Lab' }
   ];
 
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   // ---------- LocalStorage Progress Store ----------
+  let internalStarWrite = false;
+  let cloudStarDelta = 0;
+  let onProgressUpdated = () => {};
+
   function getTotalStars() {
     try {
       return Math.max(0, Number(localStorage.getItem(STORAGE_STARS_KEY)) || 0);
     } catch (_) {
       return 0;
+    }
+  }
+
+  function setTotalStarsInternal(nextStars, adjustDelta = false) {
+    const clean = Math.max(0, Math.floor(Number(nextStars) || 0));
+    const prev = getTotalStars();
+    if (adjustDelta && clean > prev) {
+      cloudStarDelta += clean - prev;
+    } else if (!adjustDelta) {
+      cloudStarDelta = 0;
+    }
+    internalStarWrite = true;
+    try {
+      localStorage.setItem(STORAGE_STARS_KEY, String(clean));
+    } catch (_) {}
+    internalStarWrite = false;
+    updateStarIndicators(clean);
+  }
+
+  function updateStarIndicators(stars) {
+    const starCountEl = document.getElementById('star-count');
+    if (starCountEl) starCountEl.textContent = stars.toLocaleString('en-US');
+    const progressFillEl = document.getElementById('progress-fill');
+    const progressTrackEl = document.querySelector('.progress-track');
+    if (progressFillEl) {
+      const progress = stars && stars % 10 === 0 ? 10 : stars % 10;
+      progressFillEl.style.width = `${progress * 10}%`;
+      if (progressTrackEl) {
+        progressTrackEl.setAttribute('aria-label', `${progress} of 10 stars toward a celebration`);
+      }
     }
   }
 
@@ -85,10 +137,457 @@
   }
 
   function resetAllProgress() {
+    cloudStarDelta = 0;
     try {
       localStorage.removeItem(STORAGE_PROGRESS_KEY);
       localStorage.removeItem(STORAGE_STARS_KEY);
     } catch (_) {}
+  }
+
+  // ---------- Cloud Sync (Cloudflare Pages Function + Workers KV) ----------
+  function normalizeSyncCode(raw) {
+    return String(raw == null ? '' : raw).trim().toUpperCase().replace(/\s+/g, '-');
+  }
+
+  function isValidSyncCode(code) {
+    return SYNC_CODE_REGEX.test(code);
+  }
+
+  function generateFriendlyCode() {
+    const word = CODE_WORDS[Math.floor(Math.random() * CODE_WORDS.length)];
+    const digits = Math.floor(1000 + Math.random() * 9000);
+    return `${word}-${digits}`;
+  }
+
+  function getSyncCode() {
+    try {
+      const code = normalizeSyncCode(localStorage.getItem(STORAGE_SYNC_CODE_KEY) || '');
+      return isValidSyncCode(code) ? code : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function setSyncCode(code) {
+    try {
+      const clean = normalizeSyncCode(code);
+      if (clean && isValidSyncCode(clean)) {
+        localStorage.setItem(STORAGE_SYNC_CODE_KEY, clean);
+      } else {
+        localStorage.removeItem(STORAGE_SYNC_CODE_KEY);
+        localStorage.removeItem(STORAGE_SYNC_TIME_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function getLastSyncedAt() {
+    try {
+      return Number(localStorage.getItem(STORAGE_SYNC_TIME_KEY)) || 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function setLastSyncedAt(ts) {
+    try {
+      if (ts) localStorage.setItem(STORAGE_SYNC_TIME_KEY, String(ts));
+      else localStorage.removeItem(STORAGE_SYNC_TIME_KEY);
+    } catch (_) {}
+  }
+
+  function exportLocalPayload() {
+    const prog = loadProgress();
+    return {
+      stars: getTotalStars(),
+      topics: prog.topics || {},
+      lastVisited: prog.lastVisited || null,
+      updatedAt: Date.now()
+    };
+  }
+
+  function mergeClientProgress(localPayload, remotePayload) {
+    const a = localPayload || { stars: 0, topics: {}, lastVisited: null };
+    const b = remotePayload || { stars: 0, topics: {}, lastVisited: null };
+    const topics = {};
+    const keys = new Set([...Object.keys(a.topics || {}), ...Object.keys(b.topics || {})]);
+
+    keys.forEach(id => {
+      if (!/^[a-z0-9-]+\.html#[A-Za-z0-9_-]+$/.test(id)) return;
+      const ta = a.topics && a.topics[id];
+      const tb = b.topics && b.topics[id];
+      if (ta && tb) {
+        const easy = Math.max(Number(ta.levels && ta.levels.easy) || 0, Number(tb.levels && tb.levels.easy) || 0);
+        const medium = Math.max(Number(ta.levels && ta.levels.medium) || 0, Number(tb.levels && tb.levels.medium) || 0);
+        const large = Math.max(Number(ta.levels && ta.levels.large) || 0, Number(tb.levels && tb.levels.large) || 0);
+        const solved = Math.max(Number(ta.solved) || 0, Number(tb.solved) || 0, easy + medium + large);
+        const lastSolvedAt = Math.max(Number(ta.lastSolvedAt) || 0, Number(tb.lastSolvedAt) || 0) || null;
+        topics[id] = { solved, levels: { easy, medium, large }, lastSolvedAt };
+      } else {
+        const src = ta || tb;
+        const easy = Math.max(0, Number(src.levels && src.levels.easy) || 0);
+        const medium = Math.max(0, Number(src.levels && src.levels.medium) || 0);
+        const large = Math.max(0, Number(src.levels && src.levels.large) || 0);
+        const solved = Math.max(Number(src.solved) || 0, easy + medium + large);
+        topics[id] = { solved, levels: { easy, medium, large }, lastSolvedAt: Number(src.lastSolvedAt) || null };
+      }
+    });
+
+    const topicSum = Object.values(topics).reduce((sum, t) => sum + t.solved, 0);
+    const stars = Math.max(Number(a.stars) || 0, Number(b.stars) || 0, topicSum);
+
+    let lastVisited = a.lastVisited || null;
+    if (b.lastVisited && (!lastVisited || (Number(b.lastVisited.timestamp) || 0) >= (Number(lastVisited.timestamp) || 0))) {
+      lastVisited = b.lastVisited;
+    }
+    return { stars, topics, lastVisited, updatedAt: Date.now() };
+  }
+
+  function applyCloudPayload(payload, replace = false) {
+    if (!payload || typeof payload !== 'object') return;
+    const current = exportLocalPayload();
+    const next = replace ? mergeClientProgress({ stars: 0, topics: {}, lastVisited: null }, payload) : mergeClientProgress(current, payload);
+    const localProg = loadProgress();
+    localProg.topics = next.topics;
+    if (next.lastVisited) localProg.lastVisited = next.lastVisited;
+    saveProgress(localProg);
+    setTotalStarsInternal(next.stars, !replace);
+    onProgressUpdated();
+  }
+
+  let syncState = 'idle'; // 'idle' | 'syncing' | 'synced' | 'offline'
+  let syncTimer = null;
+
+  function updateSyncPillButtons() {
+    const code = getSyncCode();
+    document.querySelectorAll('[data-sync-trigger]').forEach(btn => {
+      btn.classList.toggle('is-synced', Boolean(code));
+      btn.classList.toggle('is-syncing', syncState === 'syncing');
+      const compact = btn.hasAttribute('data-sync-compact');
+      if (code) {
+        btn.innerHTML = `<span class="sync-dot" aria-hidden="true"></span><span>${compact ? escapeHtml(code) : `Synced · ${escapeHtml(code)}`}</span>`;
+        btn.title = `Cloud sync active (${code}). Click to manage or copy code.`;
+      } else {
+        btn.innerHTML = `<span aria-hidden="true">☁️</span><span>${compact ? 'Sync' : 'Sync progress'}</span>`;
+        btn.title = 'Save and sync progress across devices';
+      }
+    });
+  }
+
+  async function apiRequest(method, url, body) {
+    const opts = {
+      method,
+      headers: { Accept: 'application/json' }
+    };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const resp = await fetch(url, opts);
+    let json = null;
+    try {
+      json = await resp.json();
+    } catch (_) {}
+    if (!resp.ok) {
+      const msg =
+        (json && json.error) ||
+        (resp.status === 404 || resp.status === 503
+          ? 'Cloud sync is only available on Cloudflare Pages with KV connected. You can still use Download/Restore backup below.'
+          : `Sync failed (HTTP ${resp.status}).`);
+      const err = new Error(msg);
+      err.status = resp.status;
+      throw err;
+    }
+    return json;
+  }
+
+  async function checkCloudCode(code) {
+    return apiRequest('GET', `${SYNC_API_URL}?code=${encodeURIComponent(code)}`);
+  }
+
+  async function pushAndMergeCloud(code, mode = 'merge') {
+    syncState = 'syncing';
+    updateSyncPillButtons();
+    try {
+      const res = await apiRequest('PUT', SYNC_API_URL, {
+        code,
+        mode,
+        data: exportLocalPayload()
+      });
+      if (res && res.data) {
+        applyCloudPayload(res.data, mode === 'replace');
+      }
+      setLastSyncedAt(Date.now());
+      syncState = 'synced';
+      updateSyncPillButtons();
+      return res;
+    } catch (err) {
+      syncState = 'offline';
+      updateSyncPillButtons();
+      throw err;
+    }
+  }
+
+  async function deleteCloudProgress(code) {
+    if (!code) return;
+    try {
+      await apiRequest('DELETE', `${SYNC_API_URL}?code=${encodeURIComponent(code)}`);
+    } catch (_) {}
+  }
+
+  function scheduleCloudSync() {
+    const code = getSyncCode();
+    if (!code) return;
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      pushAndMergeCloud(code, 'merge').catch(() => {});
+    }, 600);
+  }
+
+  // ---------- Sync Modal UI ----------
+  let syncModalEl = null;
+
+  function formatSyncTime(ts) {
+    if (!ts) return 'Not synced yet';
+    try {
+      return `Last synced ${new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    } catch (_) {
+      return 'Synced';
+    }
+  }
+
+  function ensureSyncModal() {
+    if (syncModalEl) return syncModalEl;
+    const backdrop = document.createElement('div');
+    backdrop.id = 'sync-modal';
+    backdrop.className = 'sync-modal-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'sync-modal-title');
+    backdrop.hidden = true;
+    backdrop.innerHTML = `
+      <div class="sync-modal-card">
+        <div class="sync-modal-header">
+          <h2 id="sync-modal-title">☁️ Save &amp; Sync Progress</h2>
+          <button type="button" class="sync-close-btn" id="sync-close-btn" aria-label="Close">×</button>
+        </div>
+        <div id="sync-modal-body"></div>
+        <div class="sync-status-msg" id="sync-status-msg" role="status" aria-live="polite" hidden></div>
+        <div class="sync-backup-section">
+          <p class="sync-backup-label">Offline backup (works anywhere)</p>
+          <div class="sync-backup-actions">
+            <button type="button" class="nav-pill-btn" id="sync-export-btn">⬇️ Download backup (.json)</button>
+            <button type="button" class="nav-pill-btn" id="sync-import-btn">⬆️ Restore backup (.json)</button>
+            <input type="file" id="sync-import-file" accept="application/json,.json" hidden>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    backdrop.addEventListener('click', e => {
+      if (e.target === backdrop) closeSyncModal();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !backdrop.hidden) closeSyncModal();
+    });
+    backdrop.querySelector('#sync-close-btn').addEventListener('click', closeSyncModal);
+
+    // Offline JSON export / import
+    backdrop.querySelector('#sync-export-btn').addEventListener('click', () => {
+      const payload = {
+        app: 'little-big-math',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        ...exportLocalPayload()
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `little-big-math-progress-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setModalStatus('Backup file downloaded!', 'ok');
+    });
+
+    const fileInput = backdrop.querySelector('#sync-import-file');
+    backdrop.querySelector('#sync-import-btn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ''));
+          if (!parsed || typeof parsed !== 'object' || (typeof parsed.stars !== 'number' && !parsed.topics)) {
+            throw new Error('That file does not look like a Little Big Math backup.');
+          }
+          applyCloudPayload(parsed, false);
+          scheduleCloudSync();
+          setModalStatus(`Restored! Total stars: ★ ${getTotalStars().toLocaleString('en-US')}.`, 'ok');
+          renderSyncModalBody();
+        } catch (err) {
+          setModalStatus(err.message || 'Could not read that backup file.', 'err');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    syncModalEl = backdrop;
+    return backdrop;
+  }
+
+  function setModalStatus(text, kind = 'info') {
+    const el = document.getElementById('sync-status-msg');
+    if (!el) return;
+    if (!text) {
+      el.hidden = true;
+      el.textContent = '';
+      return;
+    }
+    el.hidden = false;
+    el.className = `sync-status-msg is-${kind}`;
+    el.textContent = text;
+  }
+
+  function renderSyncModalBody(pendingNewCode = '') {
+    const body = document.getElementById('sync-modal-body');
+    if (!body) return;
+    const code = getSyncCode();
+
+    if (code) {
+      body.innerHTML = `
+        <p class="sync-intro">Your stars and topic badges automatically sync across any device using this code:</p>
+        <div class="sync-code-display">
+          <code id="sync-code-value">${escapeHtml(code)}</code>
+          <button type="button" class="primary" id="sync-copy-btn">📋 Copy</button>
+        </div>
+        <p class="sync-meta-line">${escapeHtml(formatSyncTime(getLastSyncedAt()))}</p>
+        <div class="sync-connected-actions">
+          <button type="button" class="nav-pill-btn" id="sync-now-btn">🔄 Sync now</button>
+          <button type="button" class="reset-progress-btn" id="sync-disconnect-btn">Disconnect this device</button>
+        </div>
+      `;
+
+      body.querySelector('#sync-copy-btn').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(code);
+          setModalStatus(`Copied ${code}! Enter it on another device to sync.`, 'ok');
+        } catch (_) {
+          setModalStatus(`Your sync code is ${code}.`, 'info');
+        }
+      });
+
+      body.querySelector('#sync-now-btn').addEventListener('click', async () => {
+        setModalStatus('Syncing with cloud…', 'info');
+        try {
+          await pushAndMergeCloud(code, 'merge');
+          setModalStatus(`Synced! Total stars: ★ ${getTotalStars().toLocaleString('en-US')}.`, 'ok');
+          renderSyncModalBody();
+        } catch (err) {
+          setModalStatus(err.message, 'err');
+        }
+      });
+
+      body.querySelector('#sync-disconnect-btn').addEventListener('click', () => {
+        setSyncCode('');
+        syncState = 'idle';
+        updateSyncPillButtons();
+        setModalStatus('Disconnected. Your progress stays saved on this browser and in the cloud.', 'info');
+        renderSyncModalBody();
+      });
+      return;
+    }
+
+    body.innerHTML = `
+      <p class="sync-intro">Use a short Sync Code to share your stars between an iPad, laptop, or another browser—no password needed!</p>
+      <div class="sync-create-box">
+        <button type="button" class="primary sync-full-btn" id="sync-create-btn">✨ Create a new Sync Code</button>
+      </div>
+      <div class="sync-divider"><span>or enter an existing code</span></div>
+      <form id="sync-connect-form" class="sync-connect-form">
+        <input id="sync-code-input" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. PANDA-4829" value="${escapeHtml(pendingNewCode)}" aria-label="Sync code">
+        <button type="submit" class="primary">Connect</button>
+      </form>
+      ${
+        pendingNewCode
+          ? `<div class="sync-create-custom-wrap"><button type="button" class="nav-pill-btn" id="sync-create-custom-btn">Start a new cloud save with <strong>${escapeHtml(pendingNewCode)}</strong></button></div>`
+          : ''
+      }
+    `;
+
+    body.querySelector('#sync-create-btn').addEventListener('click', async () => {
+      const newCode = generateFriendlyCode();
+      setModalStatus(`Creating ${newCode}…`, 'info');
+      try {
+        await pushAndMergeCloud(newCode, 'merge');
+        setSyncCode(newCode);
+        updateSyncPillButtons();
+        setModalStatus(`Cloud sync ready! Save your code: ${newCode}`, 'ok');
+        renderSyncModalBody();
+      } catch (err) {
+        setModalStatus(err.message, 'err');
+      }
+    });
+
+    const customBtn = body.querySelector('#sync-create-custom-btn');
+    if (customBtn) {
+      customBtn.addEventListener('click', async () => {
+        setModalStatus(`Creating ${pendingNewCode}…`, 'info');
+        try {
+          await pushAndMergeCloud(pendingNewCode, 'merge');
+          setSyncCode(pendingNewCode);
+          updateSyncPillButtons();
+          setModalStatus(`Cloud sync ready with code ${pendingNewCode}!`, 'ok');
+          renderSyncModalBody();
+        } catch (err) {
+          setModalStatus(err.message, 'err');
+        }
+      });
+    }
+
+    body.querySelector('#sync-connect-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const input = body.querySelector('#sync-code-input');
+      const codeVal = normalizeSyncCode(input.value);
+      if (!isValidSyncCode(codeVal)) {
+        setModalStatus('Please use 4–32 letters, numbers, or hyphens (for example: PANDA-4829).', 'err');
+        input.focus();
+        return;
+      }
+      setModalStatus(`Checking ${codeVal}…`, 'info');
+      try {
+        const lookup = await checkCloudCode(codeVal);
+        if (!lookup || !lookup.exists) {
+          setModalStatus(`No cloud save found for "${codeVal}" yet. Check the spelling, or start a new save with that code below.`, 'info');
+          renderSyncModalBody(codeVal);
+          return;
+        }
+        await pushAndMergeCloud(codeVal, 'merge');
+        setSyncCode(codeVal);
+        updateSyncPillButtons();
+        setModalStatus(`Connected to ${codeVal}! Total stars: ★ ${getTotalStars().toLocaleString('en-US')}.`, 'ok');
+        renderSyncModalBody();
+      } catch (err) {
+        setModalStatus(err.message, 'err');
+      }
+    });
+  }
+
+  function openSyncModal() {
+    const modal = ensureSyncModal();
+    setModalStatus('');
+    renderSyncModalBody();
+    modal.hidden = false;
+    const focusTarget = modal.querySelector('#sync-code-input, #sync-copy-btn, #sync-close-btn');
+    if (focusTarget) focusTarget.focus();
+  }
+
+  function closeSyncModal() {
+    if (syncModalEl) syncModalEl.hidden = true;
   }
 
   window.MathProgress = {
@@ -98,7 +597,13 @@
     getTopicRecord,
     recordSolve,
     recordVisit,
-    resetAllProgress
+    resetAllProgress,
+    getSyncCode,
+    openSyncModal,
+    syncNow: () => {
+      const code = getSyncCode();
+      return code ? pushAndMergeCloud(code, 'merge') : Promise.resolve(null);
+    }
   };
 
   const currentFile = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
@@ -180,14 +685,6 @@
         adventuresContainer.insertAdjacentElement('beforebegin', dashboard);
       }
 
-      const escapeHtml = str =>
-        String(str == null ? '' : str)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
-
       const pct = totalTopicsCount > 0 ? Math.round((solvedTopicsCount / totalTopicsCount) * 100) : 0;
       const lv = data.lastVisited;
       const safeHref = lv && typeof lv.href === 'string' && /^[a-z0-9-]+\.html(?:#[A-Za-z0-9_-]+)?$/.test(lv.href) ? lv.href : '';
@@ -214,6 +711,7 @@
         </div>
         <div class="dashboard-actions">
           ${resumeHtml}
+          <button type="button" class="sync-pill-btn" id="home-sync-btn" data-sync-trigger></button>
           ${
             totalStars > 0 || solvedTopicsCount > 0
               ? `<button type="button" class="reset-progress-btn" id="reset-progress-btn">Reset progress</button>`
@@ -222,24 +720,39 @@
         </div>
       `;
 
+      updateSyncPillButtons();
+      const homeSyncBtn = document.getElementById('home-sync-btn');
+      if (homeSyncBtn) {
+        homeSyncBtn.addEventListener('click', openSyncModal);
+      }
+
       const resetBtn = document.getElementById('reset-progress-btn');
       if (resetBtn) {
         resetBtn.addEventListener('click', () => {
-          if (window.confirm('Reset all saved stars and topic progress on this browser?')) {
+          const activeCode = getSyncCode();
+          const msg = activeCode
+            ? `Reset all saved stars and topic progress on this browser AND in cloud sync (${activeCode})?`
+            : 'Reset all saved stars and topic progress on this browser?';
+          if (window.confirm(msg)) {
             resetAllProgress();
-            const starCountEl = document.getElementById('star-count');
-            const progressFillEl = document.getElementById('progress-fill');
-            const progressTrackEl = document.querySelector('.progress-track');
-            if (starCountEl) starCountEl.textContent = '0';
-            if (progressFillEl) progressFillEl.style.width = '0%';
-            if (progressTrackEl) progressTrackEl.setAttribute('aria-label', '0 of 10 stars toward a celebration');
+            updateStarIndicators(0);
+            if (activeCode) {
+              deleteCloudProgress(activeCode);
+            }
             renderHomeProgress();
           }
         });
       }
     }
 
+    onProgressUpdated = renderHomeProgress;
     renderHomeProgress();
+
+    // Auto-sync on home load if a sync code is active
+    const initialCode = getSyncCode();
+    if (initialCode) {
+      pushAndMergeCloud(initialCode, 'merge').catch(() => {});
+    }
     return;
   }
 
@@ -267,7 +780,7 @@
     });
   };
 
-  // 1. Enhance topbar with a quick Adventure Switcher
+  // 1. Enhance topbar with a quick Adventure Switcher & Cloud Sync button
   const topbarRight = document.querySelector('.topbar-right');
   if (topbarRight && !topbarRight.querySelector('.adventure-switcher')) {
     const switcher = document.createElement('select');
@@ -284,6 +797,16 @@
       if (switcher.value) location.href = switcher.value;
     });
     topbarRight.insertBefore(switcher, topbarRight.firstChild);
+  }
+  if (topbarRight && !topbarRight.querySelector('[data-sync-trigger]')) {
+    const syncBtn = document.createElement('button');
+    syncBtn.type = 'button';
+    syncBtn.className = 'sync-pill-btn sync-pill-compact';
+    syncBtn.setAttribute('data-sync-trigger', '');
+    syncBtn.setAttribute('data-sync-compact', '');
+    syncBtn.addEventListener('click', openSyncModal);
+    topbarRight.appendChild(syncBtn);
+    updateSyncPillButtons();
   }
 
   // 2. Build metadata for each topic button & group
@@ -573,17 +1096,27 @@
   try {
     const origSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
-      origSetItem.call(this, key, value);
-      if (key === STORAGE_STARS_KEY) {
-        const nextStars = Number(value) || 0;
-        if (nextStars > trackedStars) {
-          trackedStars = nextStars;
+      if (key === STORAGE_STARS_KEY && !internalStarWrite) {
+        const rawNext = Number(value) || 0;
+        const adjusted = cloudStarDelta > 0 ? rawNext + cloudStarDelta : rawNext;
+        origSetItem.call(this, key, String(adjusted));
+        if (adjusted !== rawNext) {
+          updateStarIndicators(adjusted);
+        }
+        if (adjusted > trackedStars) {
+          trackedStars = adjusted;
           const activeKey = getActiveTopicKey();
           recordSolve(currentFile, activeKey, getActiveDifficulty());
           renderAdventureProgressBadges();
+          scheduleCloudSync();
         } else {
-          trackedStars = nextStars;
+          trackedStars = adjusted;
         }
+        return;
+      }
+      origSetItem.call(this, key, value);
+      if (key === STORAGE_STARS_KEY && internalStarWrite) {
+        trackedStars = Number(value) || 0;
       }
     };
   } catch (_) {}
@@ -675,7 +1208,13 @@
     }, 0);
   });
 
+  onProgressUpdated = renderAdventureProgressBadges;
   syncActiveTopicUI();
   const hasInitialHash = location.hash.length > 1;
   setTopicsOpen(!hasInitialHash, false);
+
+  const initialCode = getSyncCode();
+  if (initialCode) {
+    pushAndMergeCloud(initialCode, 'merge').catch(() => {});
+  }
 })();
