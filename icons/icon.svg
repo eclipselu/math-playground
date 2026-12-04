@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#315b48"/>
+  <circle cx="256" cy="256" r="196" fill="#3b6b55"/>
+  <!-- Signature 8-point math asterisk mark -->
+  <g stroke="#f7f5ec" stroke-width="34" stroke-linecap="round">
+    <line x1="256" y1="112" x2="256" y2="400"/>
+    <line x1="112" y1="256" x2="400" y2="256"/>
+    <line x1="154" y1="154" x2="358" y2="358"/>
+    <line x1="358" y1="154" x2="154" y2="358"/>
+  </g>
+  <!-- Warm golden center dot & accent star -->
+  <circle cx="256" cy="256" r="42" fill="#f0cd65"/>
+  <path d="M396 92l8 24 24 8-24 8-8 24-8-24-24-8 24-8z" fill="#f5d2b7"/>
+</svg>

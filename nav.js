@@ -608,11 +608,29 @@
 
   const currentFile = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
 
+  // ---------- PWA Service Worker Registration & Install Prompt ----------
+  let deferredInstallPrompt = null;
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+
   // =========================================================================
   // HOME PAGE (index.html): Render Per-Topic & Per-Adventure Progress
   // =========================================================================
   const adventuresContainer = document.querySelector('.adventures');
   if (adventuresContainer) {
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      renderHomeProgress();
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      renderHomeProgress();
+    });
+
     function renderHomeProgress() {
       const data = loadProgress();
       const totalStars = getTotalStars();
@@ -696,6 +714,10 @@
           `</a>`
         : '';
 
+      const installHtml = deferredInstallPrompt
+        ? `<button type="button" class="nav-pill-btn" id="pwa-install-btn">📲 Install app</button>`
+        : '';
+
       dashboard.innerHTML = `
         <div class="dashboard-stats">
           <div class="dashboard-stat-main">
@@ -712,6 +734,7 @@
         <div class="dashboard-actions">
           ${resumeHtml}
           <button type="button" class="sync-pill-btn" id="home-sync-btn" data-sync-trigger></button>
+          ${installHtml}
           ${
             totalStars > 0 || solvedTopicsCount > 0
               ? `<button type="button" class="reset-progress-btn" id="reset-progress-btn">Reset progress</button>`
@@ -724,6 +747,19 @@
       const homeSyncBtn = document.getElementById('home-sync-btn');
       if (homeSyncBtn) {
         homeSyncBtn.addEventListener('click', openSyncModal);
+      }
+
+      const installBtn = document.getElementById('pwa-install-btn');
+      if (installBtn && deferredInstallPrompt) {
+        installBtn.addEventListener('click', async () => {
+          const promptEvt = deferredInstallPrompt;
+          deferredInstallPrompt = null;
+          promptEvt.prompt();
+          try {
+            await promptEvt.userChoice;
+          } catch (_) {}
+          renderHomeProgress();
+        });
       }
 
       const resetBtn = document.getElementById('reset-progress-btn');
