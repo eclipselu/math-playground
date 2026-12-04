@@ -881,22 +881,70 @@
         });
       }
 
+      let resetModalEl = document.getElementById('reset-modal');
+      function closeResetModal() {
+        if (resetModalEl) resetModalEl.hidden = true;
+      }
+      function openResetModal() {
+        if (!resetModalEl) {
+          resetModalEl = document.createElement('div');
+          resetModalEl.id = 'reset-modal';
+          resetModalEl.className = 'sync-modal-backdrop';
+          resetModalEl.setAttribute('role', 'dialog');
+          resetModalEl.setAttribute('aria-modal', 'true');
+          resetModalEl.setAttribute('aria-labelledby', 'reset-modal-title');
+          resetModalEl.hidden = true;
+          document.body.appendChild(resetModalEl);
+          resetModalEl.addEventListener('click', e => {
+            if (e.target === resetModalEl) closeResetModal();
+          });
+          document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && resetModalEl && !resetModalEl.hidden) closeResetModal();
+          });
+        }
+
+        const activeCode = getSyncCode();
+        const starCount = getTotalStars();
+        const starText = `${starCount.toLocaleString('en-US')} ${starCount === 1 ? 'star' : 'stars'}`;
+        const cloudNote = activeCode
+          ? `<p class="reset-modal-note">☁️ This will also clear the saved stars for your Secret Pass <strong>${escapeHtml(activeCode)}</strong>.</p>`
+          : '';
+
+        resetModalEl.innerHTML = `
+          <div class="sync-modal-card reset-modal-card">
+            <div class="sync-modal-header">
+              <h2 id="reset-modal-title">🌱 Start fresh?</h2>
+              <button type="button" class="sync-close-btn" id="reset-close-btn" aria-label="Close">×</button>
+            </div>
+            <p class="sync-intro">This will clear your <strong>★ ${escapeHtml(starText)}</strong> and topic badges back to 0 so you can begin again.</p>
+            ${cloudNote}
+            <div class="reset-modal-actions">
+              <button type="button" class="primary" id="reset-cancel-btn">Keep my stars</button>
+              <button type="button" class="danger-btn" id="reset-confirm-btn">Yes, start fresh</button>
+            </div>
+          </div>
+        `;
+
+        resetModalEl.querySelector('#reset-close-btn').addEventListener('click', closeResetModal);
+        resetModalEl.querySelector('#reset-cancel-btn').addEventListener('click', closeResetModal);
+        resetModalEl.querySelector('#reset-confirm-btn').addEventListener('click', () => {
+          closeResetModal();
+          resetAllProgress();
+          updateStarIndicators(0);
+          if (activeCode) {
+            deleteCloudProgress(activeCode);
+          }
+          renderHomeProgress();
+        });
+
+        resetModalEl.hidden = false;
+        const cancelBtn = resetModalEl.querySelector('#reset-cancel-btn');
+        if (cancelBtn) cancelBtn.focus();
+      }
+
       const resetBtn = document.getElementById('reset-progress-btn');
       if (resetBtn) {
-        resetBtn.addEventListener('click', () => {
-          const activeCode = getSyncCode();
-          const msg = activeCode
-            ? `Reset all saved stars and topic progress on this browser AND for Secret Pass ${activeCode}?`
-            : 'Reset all saved stars and topic progress on this browser?';
-          if (window.confirm(msg)) {
-            resetAllProgress();
-            updateStarIndicators(0);
-            if (activeCode) {
-              deleteCloudProgress(activeCode);
-            }
-            renderHomeProgress();
-          }
-        });
+        resetBtn.addEventListener('click', openResetModal);
       }
     }
 

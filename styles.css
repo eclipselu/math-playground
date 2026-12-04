@@ -155,6 +155,11 @@ body.topics-collapsed-body .page-hero .hero-description{display:none}
 .sync-backup-details summary::-webkit-details-marker{display:none}
 .sync-backup-details summary:hover{color:var(--ink)}
 .sync-backup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.reset-modal-card{width:min(410px,100%)}
+.reset-modal-note{margin:0 0 14px;padding:10px 12px;background:#fff4ec;border:1px solid #ecc6ad;border-radius:10px;font-size:12px;line-height:1.45;color:#7a3e1f}
+.reset-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap}
+.danger-btn{border:1px solid #d99f80;background:#fff4ec;color:#9b421c;border-radius:10px;padding:12px 17px;font-weight:700;font-size:13px}
+.danger-btn:hover{background:#b44e24;border-color:#b44e24;color:#fff}
 @media(max-width:640px){.stars-dock{padding:2px 3px 2px 10px;gap:6px}.stars-login-btn{padding:5px 9px;font-size:11px}.sync-modal-card{padding:18px}.sync-code-display code{font-size:17px}.sync-connect-form{flex-direction:column}.avatar-picker{grid-template-columns:repeat(4,1fr)}}
 
 
