@@ -12,6 +12,16 @@
     'COMET', 'STAR', 'RIVER', 'ROBIN', 'BEAR', 'LUNA', 'BERRY', 'MANGO',
     'PEACH', 'ZEBRA', 'GECKO', 'CORAL'
   ];
+  const AVATARS = [
+    '🐼', '🦊', '🐱', '🐶', '🐰', '🦁', '🐯', '🐻',
+    '🐨', '🐸', '🦄', '🦖', '🐙', '🐧', '🦋', '🚀'
+  ];
+  const CODE_WORD_AVATARS = {
+    PANDA: '🐼', TIGER: '🐯', BEAR: '🐻', KOALA: '🐨', OTTER: '🦦',
+    ROBIN: '🐦', ZEBRA: '🦓', GECKO: '🦎', SUNNY: '☀️', STAR: '🌟',
+    COMET: '🚀', LUNA: '🌙', CLOUD: '☁️', MAPLE: '🍁', BERRY: '🍓',
+    MANGO: '🥭', PEACH: '🍑', CORAL: '🐙', RIVER: '🐸', ACORN: '🐿️'
+  };
 
   const ADVENTURES = [
     { href: 'index.html', label: '🏠 Home: All Adventures', short: 'Home' },
@@ -195,10 +205,37 @@
     } catch (_) {}
   }
 
+  function avatarForCode(code) {
+    const word = String(code || '').split('-')[0].toUpperCase();
+    return CODE_WORD_AVATARS[word] || '🐼';
+  }
+
+  function getAvatar() {
+    const prog = loadProgress();
+    if (prog && typeof prog.avatar === 'string' && prog.avatar.trim()) {
+      return prog.avatar.trim();
+    }
+    const code = getSyncCode();
+    return code ? avatarForCode(code) : '';
+  }
+
+  function setAvatar(emoji) {
+    const clean = String(emoji || '').trim().slice(0, 12);
+    if (!clean) return;
+    const prog = loadProgress();
+    prog.avatar = clean;
+    prog.avatarUpdatedAt = Date.now();
+    saveProgress(prog);
+    updateSyncPillButtons();
+    scheduleCloudSync();
+  }
+
   function exportLocalPayload() {
     const prog = loadProgress();
     return {
       stars: getTotalStars(),
+      avatar: typeof prog.avatar === 'string' ? prog.avatar : '',
+      avatarUpdatedAt: Number(prog.avatarUpdatedAt) || 0,
       topics: prog.topics || {},
       lastVisited: prog.lastVisited || null,
       updatedAt: Date.now()
@@ -206,8 +243,8 @@
   }
 
   function mergeClientProgress(localPayload, remotePayload) {
-    const a = localPayload || { stars: 0, topics: {}, lastVisited: null };
-    const b = remotePayload || { stars: 0, topics: {}, lastVisited: null };
+    const a = localPayload || { stars: 0, avatar: '', avatarUpdatedAt: 0, topics: {}, lastVisited: null };
+    const b = remotePayload || { stars: 0, avatar: '', avatarUpdatedAt: 0, topics: {}, lastVisited: null };
     const topics = {};
     const keys = new Set([...Object.keys(a.topics || {}), ...Object.keys(b.topics || {})]);
 
@@ -239,18 +276,31 @@
     if (b.lastVisited && (!lastVisited || (Number(b.lastVisited.timestamp) || 0) >= (Number(lastVisited.timestamp) || 0))) {
       lastVisited = b.lastVisited;
     }
-    return { stars, topics, lastVisited, updatedAt: Date.now() };
+
+    let avatar = a.avatar || '';
+    let avatarUpdatedAt = Number(a.avatarUpdatedAt) || 0;
+    if (b.avatar && (!avatar || (Number(b.avatarUpdatedAt) || 0) >= avatarUpdatedAt)) {
+      avatar = b.avatar;
+      avatarUpdatedAt = Number(b.avatarUpdatedAt) || Date.now();
+    }
+
+    return { stars, avatar, avatarUpdatedAt, topics, lastVisited, updatedAt: Date.now() };
   }
 
   function applyCloudPayload(payload, replace = false) {
     if (!payload || typeof payload !== 'object') return;
     const current = exportLocalPayload();
-    const next = replace ? mergeClientProgress({ stars: 0, topics: {}, lastVisited: null }, payload) : mergeClientProgress(current, payload);
+    const next = replace ? mergeClientProgress({ stars: 0, avatar: '', avatarUpdatedAt: 0, topics: {}, lastVisited: null }, payload) : mergeClientProgress(current, payload);
     const localProg = loadProgress();
     localProg.topics = next.topics;
+    if (next.avatar) {
+      localProg.avatar = next.avatar;
+      localProg.avatarUpdatedAt = next.avatarUpdatedAt || Date.now();
+    }
     if (next.lastVisited) localProg.lastVisited = next.lastVisited;
     saveProgress(localProg);
     setTotalStarsInternal(next.stars, !replace);
+    updateSyncPillButtons();
     onProgressUpdated();
   }
 
@@ -259,18 +309,41 @@
 
   function updateSyncPillButtons() {
     const code = getSyncCode();
+    const avatar = getAvatar();
     document.querySelectorAll('[data-sync-trigger]').forEach(btn => {
       btn.classList.toggle('is-synced', Boolean(code));
       btn.classList.toggle('is-syncing', syncState === 'syncing');
-      const compact = btn.hasAttribute('data-sync-compact');
       if (code) {
-        btn.innerHTML = `<span class="sync-dot" aria-hidden="true"></span><span>${compact ? escapeHtml(code) : `Synced · ${escapeHtml(code)}`}</span>`;
-        btn.title = `Cloud sync active (${code}). Click to manage or copy code.`;
+        btn.innerHTML =
+          `<span class="stars-avatar" aria-hidden="true">${escapeHtml(avatar || '🐼')}</span>` +
+          `<span>${escapeHtml(code)}</span>` +
+          `<span class="sync-dot" aria-hidden="true"></span>`;
+        btn.title = `Signed in with Secret Pass ${code}. Click to change your avatar or copy your pass.`;
       } else {
-        btn.innerHTML = `<span aria-hidden="true">☁️</span><span>${compact ? 'Sync' : 'Sync progress'}</span>`;
-        btn.title = 'Save and sync progress across devices';
+        btn.innerHTML =
+          `<span class="stars-avatar" aria-hidden="true">${escapeHtml(avatar || '🔑')}</span>` +
+          `<span>Keep my stars</span>`;
+        btn.title = 'Pick an avatar and get a Secret Pass to save your stars across devices';
       }
     });
+  }
+
+  function mountStarsSyncButton() {
+    const starsEl = document.querySelector('.topbar .stars');
+    if (!starsEl || document.getElementById('stars-sync-btn')) return;
+    const dock = document.createElement('div');
+    dock.className = 'stars-dock';
+    starsEl.parentNode.insertBefore(dock, starsEl);
+    dock.appendChild(starsEl);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'stars-sync-btn';
+    btn.className = 'stars-login-btn';
+    btn.setAttribute('data-sync-trigger', '');
+    btn.addEventListener('click', openSyncModal);
+    dock.appendChild(btn);
+    updateSyncPillButtons();
   }
 
   async function apiRequest(method, url, body) {
@@ -291,8 +364,8 @@
       const msg =
         (json && json.error) ||
         (resp.status === 404 || resp.status === 503
-          ? 'Cloud sync is only available on Cloudflare Pages with KV connected. You can still use Download/Restore backup below.'
-          : `Sync failed (HTTP ${resp.status}).`);
+          ? 'Secret Passes only work online when hosted on Cloudflare. You can still save a backup file under Grown-up tools below!'
+          : `Oops! Couldn’t save right now (error ${resp.status}).`);
       const err = new Error(msg);
       err.status = resp.status;
       throw err;
@@ -343,15 +416,15 @@
     }, 600);
   }
 
-  // ---------- Sync Modal UI ----------
+  // ---------- Sync Modal UI (Kid-Friendly Secret Pass) ----------
   let syncModalEl = null;
 
   function formatSyncTime(ts) {
-    if (!ts) return 'Not synced yet';
+    if (!ts) return 'Ready to save your stars!';
     try {
-      return `Last synced ${new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+      return `Stars saved at ${new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     } catch (_) {
-      return 'Synced';
+      return 'Stars saved!';
     }
   }
 
@@ -367,19 +440,19 @@
     backdrop.innerHTML = `
       <div class="sync-modal-card">
         <div class="sync-modal-header">
-          <h2 id="sync-modal-title">☁️ Save &amp; Sync Progress</h2>
+          <h2 id="sync-modal-title">🌟 Keep Your Stars Everywhere!</h2>
           <button type="button" class="sync-close-btn" id="sync-close-btn" aria-label="Close">×</button>
         </div>
         <div id="sync-modal-body"></div>
         <div class="sync-status-msg" id="sync-status-msg" role="status" aria-live="polite" hidden></div>
-        <div class="sync-backup-section">
-          <p class="sync-backup-label">Offline backup (works anywhere)</p>
+        <details class="sync-backup-details">
+          <summary>🛠️ Grown-up tools: Save or load a backup file</summary>
           <div class="sync-backup-actions">
             <button type="button" class="nav-pill-btn" id="sync-export-btn">⬇️ Download backup (.json)</button>
-            <button type="button" class="nav-pill-btn" id="sync-import-btn">⬆️ Restore backup (.json)</button>
+            <button type="button" class="nav-pill-btn" id="sync-import-btn">⬆️ Load backup (.json)</button>
             <input type="file" id="sync-import-file" accept="application/json,.json" hidden>
           </div>
-        </div>
+        </details>
       </div>
     `;
     document.body.appendChild(backdrop);
@@ -427,7 +500,7 @@
           }
           applyCloudPayload(parsed, false);
           scheduleCloudSync();
-          setModalStatus(`Restored! Total stars: ★ ${getTotalStars().toLocaleString('en-US')}.`, 'ok');
+          setModalStatus(`Yay! Loaded your stars — total: ★ ${getTotalStars().toLocaleString('en-US')}.`, 'ok');
           renderSyncModalBody();
         } catch (err) {
           setModalStatus(err.message || 'Could not read that backup file.', 'err');
@@ -453,39 +526,80 @@
     el.textContent = text;
   }
 
+  function buildAvatarPickerHtml(currentAvatar) {
+    return `
+      <div class="avatar-picker-wrap">
+        <p class="avatar-picker-label">Pick your math buddy:</p>
+        <div class="avatar-picker" role="group" aria-label="Choose your avatar">
+          ${AVATARS.map(
+            emoji =>
+              `<button type="button" class="avatar-btn" data-avatar="${emoji}" aria-pressed="${String(
+                emoji === currentAvatar
+              )}" aria-label="Choose ${emoji}">${emoji}</button>`
+          ).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function wireAvatarPicker(container) {
+    const picker = container.querySelector('.avatar-picker');
+    if (!picker) return;
+    picker.addEventListener('click', e => {
+      const btn = e.target.closest('.avatar-btn[data-avatar]');
+      if (!btn) return;
+      const chosen = btn.dataset.avatar;
+      setAvatar(chosen);
+      picker.querySelectorAll('.avatar-btn').forEach(b => {
+        b.setAttribute('aria-pressed', String(b.dataset.avatar === chosen));
+      });
+      const heroEl = container.querySelector('#sync-avatar-hero');
+      if (heroEl) heroEl.textContent = chosen;
+    });
+  }
+
   function renderSyncModalBody(pendingNewCode = '') {
     const body = document.getElementById('sync-modal-body');
     if (!body) return;
     const code = getSyncCode();
+    const activeAvatar = getAvatar();
 
     if (code) {
+      const displayAvatar = activeAvatar || avatarForCode(code);
       body.innerHTML = `
-        <p class="sync-intro">Your stars and topic badges automatically sync across any device using this code:</p>
+        <p class="sync-intro">You’re signed in! Every star you earn is saved safely with your <strong>Secret Pass</strong>:</p>
         <div class="sync-code-display">
-          <code id="sync-code-value">${escapeHtml(code)}</code>
-          <button type="button" class="primary" id="sync-copy-btn">📋 Copy</button>
+          <div class="sync-code-left">
+            <span class="sync-avatar-hero" id="sync-avatar-hero" aria-hidden="true">${escapeHtml(displayAvatar)}</span>
+            <code id="sync-code-value">${escapeHtml(code)}</code>
+          </div>
+          <button type="button" class="primary" id="sync-copy-btn">📋 Copy pass</button>
         </div>
+        ${buildAvatarPickerHtml(displayAvatar)}
+        <p class="sync-tip">💡 Type this same Secret Pass on your iPad, tablet, or computer to share all your stars!</p>
         <p class="sync-meta-line">${escapeHtml(formatSyncTime(getLastSyncedAt()))}</p>
         <div class="sync-connected-actions">
-          <button type="button" class="nav-pill-btn" id="sync-now-btn">🔄 Sync now</button>
-          <button type="button" class="reset-progress-btn" id="sync-disconnect-btn">Disconnect this device</button>
+          <button type="button" class="nav-pill-btn" id="sync-now-btn">🔄 Check for new stars</button>
+          <button type="button" class="reset-progress-btn" id="sync-disconnect-btn">👋 Sign out here</button>
         </div>
       `;
+
+      wireAvatarPicker(body);
 
       body.querySelector('#sync-copy-btn').addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(code);
-          setModalStatus(`Copied ${code}! Enter it on another device to sync.`, 'ok');
+          setModalStatus(`Copied ${code}! Keep it somewhere safe or type it on another device.`, 'ok');
         } catch (_) {
-          setModalStatus(`Your sync code is ${code}.`, 'info');
+          setModalStatus(`Your Secret Pass is ${code}. Write it down so you don’t forget!`, 'info');
         }
       });
 
       body.querySelector('#sync-now-btn').addEventListener('click', async () => {
-        setModalStatus('Syncing with cloud…', 'info');
+        setModalStatus('Checking for new stars…', 'info');
         try {
           await pushAndMergeCloud(code, 'merge');
-          setModalStatus(`Synced! Total stars: ★ ${getTotalStars().toLocaleString('en-US')}.`, 'ok');
+          setModalStatus(`All caught up! You have ★ ${getTotalStars().toLocaleString('en-US')} stars.`, 'ok');
           renderSyncModalBody();
         } catch (err) {
           setModalStatus(err.message, 'err');
@@ -496,37 +610,45 @@
         setSyncCode('');
         syncState = 'idle';
         updateSyncPillButtons();
-        setModalStatus('Disconnected. Your progress stays saved on this browser and in the cloud.', 'info');
+        setModalStatus('Signed out on this device. Don’t worry—your stars are still safe!', 'info');
         renderSyncModalBody();
       });
       return;
     }
 
     body.innerHTML = `
-      <p class="sync-intro">Use a short Sync Code to share your stars between an iPad, laptop, or another browser—no password needed!</p>
+      <ol class="sync-steps" aria-label="How Secret Passes work">
+        <li><span class="sync-step-badge" aria-hidden="true">1</span><span><strong>Pick a buddy &amp; get a Secret Pass</strong> like <b>PANDA-4829</b> (no password!)</span></li>
+        <li><span class="sync-step-badge" aria-hidden="true">2</span><span><strong>Write it down</strong> or ask a grown-up to save it</span></li>
+        <li><span class="sync-step-badge" aria-hidden="true">3</span><span><strong>Type it on any device</strong> so your iPad &amp; computer share your stars!</span></li>
+      </ol>
+      ${buildAvatarPickerHtml(activeAvatar)}
       <div class="sync-create-box">
-        <button type="button" class="primary sync-full-btn" id="sync-create-btn">✨ Create a new Sync Code</button>
+        <button type="button" class="primary sync-full-btn" id="sync-create-btn">✨ Make My Secret Pass</button>
       </div>
-      <div class="sync-divider"><span>or enter an existing code</span></div>
+      <div class="sync-divider"><span>Already have a Secret Pass?</span></div>
       <form id="sync-connect-form" class="sync-connect-form">
-        <input id="sync-code-input" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. PANDA-4829" value="${escapeHtml(pendingNewCode)}" aria-label="Sync code">
-        <button type="submit" class="primary">Connect</button>
+        <input id="sync-code-input" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. PANDA-4829" value="${escapeHtml(pendingNewCode)}" aria-label="Your Secret Pass">
+        <button type="submit" class="primary">🚀 Load My Stars</button>
       </form>
       ${
         pendingNewCode
-          ? `<div class="sync-create-custom-wrap"><button type="button" class="nav-pill-btn" id="sync-create-custom-btn">Start a new cloud save with <strong>${escapeHtml(pendingNewCode)}</strong></button></div>`
+          ? `<div class="sync-create-custom-wrap"><button type="button" class="nav-pill-btn" id="sync-create-custom-btn">✨ Start a brand-new pass called <strong>${escapeHtml(pendingNewCode)}</strong></button></div>`
           : ''
       }
     `;
 
+    wireAvatarPicker(body);
+
     body.querySelector('#sync-create-btn').addEventListener('click', async () => {
       const newCode = generateFriendlyCode();
-      setModalStatus(`Creating ${newCode}…`, 'info');
+      if (!getAvatar()) setAvatar(avatarForCode(newCode));
+      setModalStatus(`Making your Secret Pass ${newCode}…`, 'info');
       try {
         await pushAndMergeCloud(newCode, 'merge');
         setSyncCode(newCode);
         updateSyncPillButtons();
-        setModalStatus(`Cloud sync ready! Save your code: ${newCode}`, 'ok');
+        setModalStatus(`Woohoo! Your Secret Pass is ${newCode} — write it down or tap Copy!`, 'ok');
         renderSyncModalBody();
       } catch (err) {
         setModalStatus(err.message, 'err');
@@ -536,12 +658,13 @@
     const customBtn = body.querySelector('#sync-create-custom-btn');
     if (customBtn) {
       customBtn.addEventListener('click', async () => {
-        setModalStatus(`Creating ${pendingNewCode}…`, 'info');
+        if (!getAvatar()) setAvatar(avatarForCode(pendingNewCode));
+        setModalStatus(`Making your Secret Pass ${pendingNewCode}…`, 'info');
         try {
           await pushAndMergeCloud(pendingNewCode, 'merge');
           setSyncCode(pendingNewCode);
           updateSyncPillButtons();
-          setModalStatus(`Cloud sync ready with code ${pendingNewCode}!`, 'ok');
+          setModalStatus(`Woohoo! Your Secret Pass ${pendingNewCode} is ready!`, 'ok');
           renderSyncModalBody();
         } catch (err) {
           setModalStatus(err.message, 'err');
@@ -554,22 +677,22 @@
       const input = body.querySelector('#sync-code-input');
       const codeVal = normalizeSyncCode(input.value);
       if (!isValidSyncCode(codeVal)) {
-        setModalStatus('Please use 4–32 letters, numbers, or hyphens (for example: PANDA-4829).', 'err');
+        setModalStatus('A Secret Pass uses letters and numbers like PANDA-4829 (at least 4 characters).', 'err');
         input.focus();
         return;
       }
-      setModalStatus(`Checking ${codeVal}…`, 'info');
+      setModalStatus(`Looking for ${codeVal}…`, 'info');
       try {
         const lookup = await checkCloudCode(codeVal);
         if (!lookup || !lookup.exists) {
-          setModalStatus(`No cloud save found for "${codeVal}" yet. Check the spelling, or start a new save with that code below.`, 'info');
+          setModalStatus(`We didn’t find "${codeVal}" yet! Check the spelling, or tap below to start a brand-new pass with it.`, 'info');
           renderSyncModalBody(codeVal);
           return;
         }
         await pushAndMergeCloud(codeVal, 'merge');
         setSyncCode(codeVal);
         updateSyncPillButtons();
-        setModalStatus(`Connected to ${codeVal}! Total stars: ★ ${getTotalStars().toLocaleString('en-US')}.`, 'ok');
+        setModalStatus(`Welcome back! Loaded ★ ${getTotalStars().toLocaleString('en-US')} stars from ${codeVal}.`, 'ok');
         renderSyncModalBody();
       } catch (err) {
         setModalStatus(err.message, 'err');
@@ -607,6 +730,9 @@
   };
 
   const currentFile = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
+
+  // Place the kid-friendly Secret Pass button right beside the stars earned on every page
+  mountStarsSyncButton();
 
   // ---------- PWA Service Worker Registration & Install Prompt ----------
   let deferredInstallPrompt = null;
@@ -733,7 +859,6 @@
         </div>
         <div class="dashboard-actions">
           ${resumeHtml}
-          <button type="button" class="sync-pill-btn" id="home-sync-btn" data-sync-trigger></button>
           ${installHtml}
           ${
             totalStars > 0 || solvedTopicsCount > 0
@@ -742,12 +867,6 @@
           }
         </div>
       `;
-
-      updateSyncPillButtons();
-      const homeSyncBtn = document.getElementById('home-sync-btn');
-      if (homeSyncBtn) {
-        homeSyncBtn.addEventListener('click', openSyncModal);
-      }
 
       const installBtn = document.getElementById('pwa-install-btn');
       if (installBtn && deferredInstallPrompt) {
@@ -767,7 +886,7 @@
         resetBtn.addEventListener('click', () => {
           const activeCode = getSyncCode();
           const msg = activeCode
-            ? `Reset all saved stars and topic progress on this browser AND in cloud sync (${activeCode})?`
+            ? `Reset all saved stars and topic progress on this browser AND for Secret Pass ${activeCode}?`
             : 'Reset all saved stars and topic progress on this browser?';
           if (window.confirm(msg)) {
             resetAllProgress();
@@ -816,7 +935,7 @@
     });
   };
 
-  // 1. Enhance topbar with a quick Adventure Switcher & Cloud Sync button
+  // 1. Enhance topbar with a quick Adventure Switcher
   const topbarRight = document.querySelector('.topbar-right');
   if (topbarRight && !topbarRight.querySelector('.adventure-switcher')) {
     const switcher = document.createElement('select');
@@ -833,16 +952,6 @@
       if (switcher.value) location.href = switcher.value;
     });
     topbarRight.insertBefore(switcher, topbarRight.firstChild);
-  }
-  if (topbarRight && !topbarRight.querySelector('[data-sync-trigger]')) {
-    const syncBtn = document.createElement('button');
-    syncBtn.type = 'button';
-    syncBtn.className = 'sync-pill-btn sync-pill-compact';
-    syncBtn.setAttribute('data-sync-trigger', '');
-    syncBtn.setAttribute('data-sync-compact', '');
-    syncBtn.addEventListener('click', openSyncModal);
-    topbarRight.appendChild(syncBtn);
-    updateSyncPillButtons();
   }
 
   // 2. Build metadata for each topic button & group

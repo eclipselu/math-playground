@@ -56,6 +56,11 @@ function sanitizeLastVisited(lv) {
   };
 }
 
+function sanitizeAvatar(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().slice(0, 12);
+}
+
 function sanitizeProgress(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const topics = {};
@@ -85,6 +90,8 @@ function sanitizeProgress(raw) {
 
   return {
     stars,
+    avatar: sanitizeAvatar(src.avatar),
+    avatarUpdatedAt: clampInt(src.avatarUpdatedAt),
     topics,
     lastVisited: sanitizeLastVisited(src.lastVisited),
     updatedAt: clampInt(src.updatedAt) || Date.now()
@@ -120,8 +127,17 @@ function mergeProgress(existing, incoming) {
     lastVisited = b.lastVisited;
   }
 
+  let avatar = a.avatar || '';
+  let avatarUpdatedAt = a.avatarUpdatedAt || 0;
+  if (b.avatar && (!avatar || (b.avatarUpdatedAt || 0) >= avatarUpdatedAt)) {
+    avatar = b.avatar;
+    avatarUpdatedAt = b.avatarUpdatedAt || Date.now();
+  }
+
   return {
     stars,
+    avatar,
+    avatarUpdatedAt,
     topics,
     lastVisited,
     updatedAt: Date.now()
